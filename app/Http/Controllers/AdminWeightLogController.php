@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Cow;
 use App\Models\WeightLog;
+use App\Support\YouTube;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -16,16 +17,17 @@ class AdminWeightLogController extends Controller
             'weighed_at' => ['required', 'date', 'before_or_equal:today'],
             'weight_kg' => ['required', 'numeric', 'min:1', 'max:2000'],
             'note' => ['nullable', 'string', 'max:2000'],
-            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+            'youtube_url' => [
+                'nullable',
+                'url:http,https',
+                'max:255',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if ($value && ! YouTube::embed($value)) {
+                        $fail('Masukkan tautan video YouTube yang valid.');
+                    }
+                },
+            ],
         ]);
-
-        $photo = $data['photo'] ?? null;
-        unset($data['photo']);
-        if ($photo) {
-            $photoPath = $photo->store('weighings', 'public');
-            throw_unless(is_string($photoPath), new \RuntimeException('Foto penimbangan gagal disimpan.'));
-            $data['photo_path'] = $photoPath;
-        }
 
         $cow->weightLogs()->create($data);
 

@@ -30,6 +30,8 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::post('/tags', [AdminLivestockTagController::class, 'store'])->name('tags.store');
     Route::resource('cows', AdminCowController::class)->except(['destroy']);
     Route::patch('/cows/{cow}/sold', [AdminCowController::class, 'markSold'])->name('cows.sold');
+    Route::post('/cows/{cow}/bookings', [AdminCowController::class, 'book'])->name('cows.bookings.store');
+    Route::patch('/cows/{cow}/bookings/cancel', [AdminCowController::class, 'cancelBooking'])->name('cows.bookings.cancel');
     Route::post('/cows/{cow}/tag', [AdminCowController::class, 'assignTag'])->name('cows.tag.assign');
     Route::get('/tags/{tag:code}/qr.svg', [AdminQrCodeController::class, 'svg'])->name('tags.qr.svg');
     Route::get('/tags/{tag:code}/qr.png', [AdminQrCodeController::class, 'png'])->name('tags.qr.png');

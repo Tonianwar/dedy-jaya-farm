@@ -85,10 +85,8 @@
                                 <span>Bobot terkini <strong>{{ $cow->current_weight ? number_format((float) $cow->current_weight, 0, ',', '.') : '—' }} kg</strong></span>
                                 <span>Jenis kelamin <strong>{{ ucfirst($cow->gender) }}</strong></span>
                             </div>
-                            <div class="cow-card-footer">
-                                <strong class="price">{{ $cow->price !== null ? 'Rp '.number_format($cow->price, 0, ',', '.') : 'Hubungi kami' }}</strong>
-                                <a class="arrow-link" href="{{ route('cows.show', $cow->currentTag?->slug ?? $cow->slug) }}" aria-label="Lihat detail {{ $cow->display_name }}">↗</a>
-                            </div>
+                            <strong class="price cow-price-range">{{ $cow->price_range_label }}</strong>
+                            <a class="button button-negotiate" href="https://wa.me/6289525378346?text={{ rawurlencode('Halo, saya ingin info lebih lanjut tentang '.$cow->display_name.' ('.$cow->tag_number.'). Profil sapi: '.\App\Support\CowPublicUrl::for($cow)) }}" target="_blank" rel="noopener noreferrer">NEGO VIA WHATSAPP <span aria-hidden="true">↗</span></a>
                         </div>
                     </article>
                 @endforeach

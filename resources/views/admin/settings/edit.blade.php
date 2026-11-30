@@ -40,6 +40,30 @@
                         </label>
                     @endforeach
                 </div>
+                <div class="featured-cow-picker">
+                    <div class="featured-cow-picker-heading">
+                        <div>
+                            <h3 class="settings-subheading">Pilih katalog pilihan</h3>
+                            <p>Pilih hingga 9 sapi tersedia. Urutan pilihan ini digunakan di beranda; pengunjung dapat menggeser secara horizontal.</p>
+                        </div>
+                        <span>{{ count(old('featured_cow_ids', $selectedFeaturedCowIds)) }} / 9 dipilih</span>
+                    </div>
+                    @if ($availableCows->isNotEmpty())
+                        <div class="featured-cow-options">
+                            @foreach ($availableCows as $availableCow)
+                                <label class="featured-cow-option">
+                                    <input type="checkbox" name="featured_cow_ids[]" value="{{ $availableCow->id }}" @checked(in_array($availableCow->id, array_map('intval', old('featured_cow_ids', $selectedFeaturedCowIds)), true))>
+                                    <span>
+                                        <strong>{{ $availableCow->display_name }}</strong>
+                                        <small>{{ $availableCow->tag_number }} · {{ $availableCow->breed }} · {{ $availableCow->price_range_label }}</small>
+                                    </span>
+                                </label>
+                            @endforeach
+                        </div>
+                    @else
+                        <p class="empty-inline">Belum ada sapi tersedia untuk dipilih.</p>
+                    @endif
+                </div>
             </section>
             <section class="settings-group">
                 <h2>Kontak pelanggan</h2>

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Cow;
 use App\Models\LivestockTag;
 use App\Models\SiteSetting;
+use App\Support\CowPublicUrl;
 use Illuminate\Http\Request;
 
 class PublicCatalogController extends Controller
@@ -28,7 +29,7 @@ class PublicCatalogController extends Controller
 
         $cows = Cow::query()
             ->where('status', 'available')
-            ->with(['latestWeightLog', 'currentTag'])
+            ->with(['latestWeightLog', 'currentTag', 'photos'])
             ->when($search, function ($query, $search) {
                 $query->where(function ($query) use ($search) {
                     $query->where('tag_number', 'like', '%'.$search.'%')
@@ -46,11 +47,11 @@ class PublicCatalogController extends Controller
                 [$weightMax],
             ))
             ->when($priceSort === 'price_asc', fn ($query) => $query
-                ->orderByRaw('CASE WHEN price IS NULL THEN 1 ELSE 0 END')
-                ->orderBy('price'))
+                ->orderByRaw('CASE WHEN COALESCE(price_min, price) IS NULL THEN 1 ELSE 0 END')
+                ->orderByRaw('COALESCE(price_min, price)'))
             ->when($priceSort === 'price_desc', fn ($query) => $query
-                ->orderByRaw('CASE WHEN price IS NULL THEN 1 ELSE 0 END')
-                ->orderByDesc('price'))
+                ->orderByRaw('CASE WHEN COALESCE(price_min, price) IS NULL THEN 1 ELSE 0 END')
+                ->orderByRaw('COALESCE(price_min, price) DESC'))
             ->when($priceSort === 'newest', fn ($query) => $query->latest('created_at'))
             ->latest('id')
             ->paginate($perPage)
@@ -96,14 +97,17 @@ class PublicCatalogController extends Controller
             'latestWeightLog',
             'weightLogs' => fn ($query) => $query->latest('weighed_at'),
             'healthRecords' => fn ($query) => $query->latest('recorded_at'),
+            'photos',
         ]);
 
-        $whatsapp = SiteSetting::get('whatsapp');
-        $message = rawurlencode('Halo, saya tertarik dengan '.$cow->display_name.' ('.$cow->tag_number.').');
+        $message = rawurlencode(
+            'Halo, saya ingin info lebih lanjut tentang '.$cow->display_name.' ('.$cow->tag_number.'). '
+            .'Profil sapi: '.CowPublicUrl::for($cow),
+        );
 
         return view('public.cows.show', [
             'cow' => $cow,
-            'whatsappUrl' => $whatsapp ? 'https://wa.me/'.$whatsapp.'?text='.$message : null,
+            'whatsappUrl' => 'https://wa.me/6289525378346?text='.$message,
             'farmName' => SiteSetting::get('farm_name', 'Dedy Jaya Farm'),
         ]);
     }

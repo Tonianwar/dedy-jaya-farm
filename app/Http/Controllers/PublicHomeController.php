@@ -10,13 +10,34 @@ class PublicHomeController extends Controller
 {
     public function __invoke(): View
     {
-        return view('public.home', [
-            'featuredCows' => Cow::query()
+        $featuredCowSetting = SiteSetting::get('home_featured_cow_ids');
+        $featuredCowIds = $featuredCowSetting === null
+            ? Cow::query()
                 ->where('status', 'available')
-                ->with(['latestWeightLog', 'currentTag'])
                 ->latest('created_at')
                 ->limit(3)
-                ->get(),
+                ->pluck('id')
+                ->all()
+            : json_decode($featuredCowSetting, true, 512, JSON_THROW_ON_ERROR);
+        $featuredCowIds = collect($featuredCowIds)
+            ->filter(fn ($id) => filter_var($id, FILTER_VALIDATE_INT) !== false)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->take(9)
+            ->values()
+            ->all();
+        $featuredCows = empty($featuredCowIds)
+            ? collect()
+            : Cow::query()
+                ->where('status', 'available')
+                ->whereIn('id', $featuredCowIds)
+                ->with(['latestWeightLog', 'currentTag', 'photos'])
+                ->get()
+                ->sortBy(fn (Cow $cow) => array_search($cow->id, $featuredCowIds, true))
+                ->values();
+
+        return view('public.home', [
+            'featuredCows' => $featuredCows,
             'availableCount' => Cow::query()->where('status', 'available')->count(),
             'farmName' => SiteSetting::get('farm_name', 'Dedy Jaya Farm'),
             'heroEyebrow' => SiteSetting::get('hero_eyebrow', 'PETERNAKAN SAPI · BANYUMAS'),

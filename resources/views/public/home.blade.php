@@ -22,9 +22,9 @@
     @endif
 
     @if ($showHomeTraceability)
-        <section class="traceability-strip" data-reveal>
-            <div class="traceability-count"><strong>{{ str_pad((string) $availableCount, 2, '0', STR_PAD_LEFT) }}</strong><span>ekor tersedia</span></div>
-            <div class="traceability-divider"></div>
+        <section class="traceability-strip" data-reveal aria-label="Ringkasan ternak tersedia">
+            <div class="traceability-count"><strong>{{ number_format($availableCount) }}</strong><span>EKOR TERSEDIA</span></div>
+            <div class="traceability-divider" aria-hidden="true"></div>
             <div class="traceability-copy"><span>SETIAP TERNAK PUNYA CERITA</span><p>Satu identitas. Catatan yang jelas. Dirawat dengan perhatian.</p></div>
             <a href="{{ route('catalog') }}">Lihat katalog <span aria-hidden="true">↗</span></a>
         </section>
@@ -37,7 +37,8 @@
             <a class="button button-outline" href="{{ route('catalog') }}">Semua sapi <span aria-hidden="true">↗</span></a>
         </div>
         @if ($featuredCows->isNotEmpty())
-            <div class="cow-grid">
+            <div class="featured-cow-rail" role="region" aria-label="Katalog pilihan sapi">
+              <div class="featured-cow-track">
                 @foreach ($featuredCows as $cow)
                     <article class="cow-card" data-reveal>
                         <a class="cow-card-image" href="{{ route('cows.show', $cow->currentTag?->slug ?? $cow->slug) }}">
@@ -49,13 +50,15 @@
                             <div class="cow-card-meta"><span>{{ $cow->breed }}</span><span>{{ ucfirst($cow->gender) }}</span></div>
                             <h3><a href="{{ route('cows.show', $cow->currentTag?->slug ?? $cow->slug) }}">{{ $cow->display_name }}</a></h3>
                             <div class="cow-card-stats"><span>Bobot terkini <strong>{{ $cow->current_weight ? number_format((float) $cow->current_weight, 0, ',', '.') : '—' }} kg</strong></span></div>
-                            <div class="cow-card-footer"><strong class="price">{{ $cow->price !== null ? 'Rp '.number_format($cow->price, 0, ',', '.') : 'Hubungi kami' }}</strong><a class="arrow-link" href="{{ route('cows.show', $cow->currentTag?->slug ?? $cow->slug) }}" aria-label="Lihat detail {{ $cow->display_name }}">↗</a></div>
+                            <strong class="price cow-price-range">{{ $cow->price_range_label }}</strong>
+                            <a class="button button-negotiate" href="https://wa.me/6289525378346?text={{ rawurlencode('Halo, saya ingin info lebih lanjut tentang '.$cow->display_name.' ('.$cow->tag_number.'). Profil sapi: '.\App\Support\CowPublicUrl::for($cow)) }}" target="_blank" rel="noopener noreferrer">NEGO VIA WHATSAPP <span aria-hidden="true">↗</span></a>
                         </div>
                     </article>
                 @endforeach
+              </div>
             </div>
         @else
-            <div class="empty-state"><h3>Katalog sedang diperbarui</h3><p>Hubungi kami untuk informasi ketersediaan sapi.</p></div>
+            <div class="empty-state"><h3>Belum ada sapi pilihan</h3><p>Pilih sapi yang ingin ditampilkan di beranda melalui Pengaturan admin.</p></div>
         @endif
         </section>
     @endif

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Cow;
+use App\Models\CowSale;
 use App\Models\HealthRecord;
 use App\Models\LivestockTag;
 use App\Models\LivestockTagAssignment;
@@ -13,6 +14,8 @@ use App\Support\CowPublicUrl;
 use Database\Seeders\DemoAdminSeeder;
 use Database\Seeders\SampleFarmSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class FarmManagementTest extends TestCase
@@ -22,11 +25,13 @@ class FarmManagementTest extends TestCase
     public function test_public_catalog_only_shows_cows_available_for_sale(): void
     {
         $this->createCow(['name' => 'Sapi Tersedia']);
+        $this->createCow(['name' => 'Sapi Booking', 'status' => 'booked']);
         $this->createCow(['name' => 'Sapi Terjual', 'status' => 'sold']);
 
         $this->get(route('catalog'))
             ->assertOk()
             ->assertSee('Sapi Tersedia')
+            ->assertDontSee('Sapi Booking')
             ->assertDontSee('Sapi Terjual');
     }
 
@@ -172,7 +177,247 @@ class FarmManagementTest extends TestCase
             ->assertSee('415,5 kg')
             ->assertSee('Grafik riwayat bobot', false)
             ->assertSee('weight-chart-svg', false)
-            ->assertSee('https://www.youtube-nocookie.com/embed/abcdefghijk', false);
+            ->assertSee('<iframe src="https://www.youtube-nocookie.com/embed/abcdefghijk"', false);
+    }
+
+    public function test_booking_hides_cow_from_catalog_and_cancellation_keeps_history_and_qr(): void
+    {
+        $cow = $this->createCow(['name' => 'Sapi Booking']);
+        $tag = $this->createTag($cow);
+        $admin = User::factory()->create(['is_admin' => true]);
+        $bookingData = [
+            'buyer_name' => 'Pembeli Booking',
+            'buyer_address' => 'Jalan Banyumas',
+            'buyer_whatsapp' => '6281234567890',
+            'down_payment' => 5000000,
+        ];
+
+        $this->actingAs($admin)
+            ->post(route('admin.cows.bookings.store', $cow), $bookingData)
+            ->assertRedirect(route('admin.cows.show', $cow));
+
+        $this->assertDatabaseHas('cows', ['id' => $cow->id, 'status' => 'booked']);
+        $this->assertDatabaseHas('livestock_tags', ['id' => $tag->id, 'cow_id' => $cow->id]);
+        $this->assertDatabaseHas('cow_bookings', ['cow_id' => $cow->id, 'buyer_name' => 'Pembeli Booking']);
+        $this->get(route('admin.cows.index', ['status' => 'booked']))
+            ->assertOk()
+            ->assertSee('Pembeli Booking')
+            ->assertSee('DP Rp 5.000.000');
+        $this->get(route('catalog'))->assertDontSee('Sapi Booking');
+        $this->get(route('cows.show', $tag->slug))
+            ->assertOk()
+            ->assertSee('Sedang di-booking')
+            ->assertDontSee('Pembeli Booking')
+            ->assertDontSee('Jalan Banyumas');
+
+        $this->patch(route('admin.cows.bookings.cancel', $cow))
+            ->assertRedirect(route('admin.cows.show', $cow));
+
+        $this->assertDatabaseHas('cows', ['id' => $cow->id, 'status' => 'available']);
+        $this->assertDatabaseHas('livestock_tags', ['id' => $tag->id, 'cow_id' => $cow->id]);
+        $this->assertDatabaseHas('cow_bookings', [
+            'cow_id' => $cow->id,
+            'buyer_name' => 'Pembeli Booking',
+        ]);
+        $this->assertNotNull($cow->bookings()->firstOrFail()->fresh()->cancelled_at);
+        $this->get(route('catalog'))->assertSee('Sapi Booking');
+    }
+
+    public function test_transaction_amount_inputs_accept_full_rupiah_values(): void
+    {
+        $cow = $this->createCow();
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.cows.show', $cow))
+            ->assertOk()
+            ->assertSee('name="down_payment" min="1" step="1"', false)
+            ->assertSee('name="sale_amount" min="1" step="1"', false);
+
+        $this->post(route('admin.cows.bookings.store', $cow), [
+            'buyer_name' => 'Pembeli DP',
+            'buyer_address' => 'Alamat pembeli',
+            'buyer_whatsapp' => '6281234567890',
+            'down_payment' => '50000000',
+        ])->assertRedirect(route('admin.cows.show', $cow));
+
+        $this->assertDatabaseHas('cow_bookings', [
+            'cow_id' => $cow->id,
+            'down_payment' => 50000000,
+        ]);
+
+        $saleCow = $this->createCow(['name' => 'Sapi Penjualan Uji']);
+        $this->patch(route('admin.cows.sold', $saleCow), [
+            'buyer_name' => 'Pembeli Lunas',
+            'buyer_address' => 'Alamat pembeli',
+            'buyer_whatsapp' => '6281234567890',
+            'sale_amount' => '25000000',
+        ])->assertRedirect(route('admin.cows.show', $saleCow));
+
+        $this->assertDatabaseHas('cow_sales', [
+            'cow_id' => $saleCow->id,
+            'sale_amount' => 25000000,
+        ]);
+    }
+
+    public function test_sale_stores_buyer_details_and_releases_qr_without_exposing_private_data(): void
+    {
+        $cow = $this->createCow(['name' => 'Sapi Terjual Privat']);
+        $tag = $this->createTag($cow);
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        $this->actingAs($admin)
+            ->patch(route('admin.cows.sold', $cow), [
+                'buyer_name' => 'Pembeli Rahasia',
+                'buyer_address' => 'Alamat Pribadi Banyumas',
+                'buyer_whatsapp' => '6281234567890',
+                'sale_amount' => 30000000,
+            ])
+            ->assertRedirect(route('admin.cows.show', $cow));
+
+        $this->assertDatabaseHas('cow_sales', [
+            'cow_id' => $cow->id,
+            'buyer_name' => 'Pembeli Rahasia',
+            'sale_amount' => 30000000,
+        ]);
+        $this->assertDatabaseHas('livestock_tags', ['id' => $tag->id, 'cow_id' => null]);
+        $this->get(route('cows.show', $cow->fresh()->slug))
+            ->assertOk()
+            ->assertSee('Sudah terjual')
+            ->assertDontSee('Pembeli Rahasia')
+            ->assertDontSee('Alamat Pribadi Banyumas')
+            ->assertDontSee('6281234567890');
+        $this->actingAs($admin)
+            ->get(route('admin.cows.show', $cow))
+            ->assertOk()
+            ->assertSee('Pembeli Rahasia')
+            ->assertSee('Alamat Pribadi Banyumas')
+            ->assertSee('30.000.000');
+    }
+
+    public function test_booking_can_be_converted_to_sale_and_booking_record_is_preserved(): void
+    {
+        $cow = $this->createCow();
+        $tag = $this->createTag($cow);
+        $admin = User::factory()->create(['is_admin' => true]);
+        $this->actingAs($admin)->post(route('admin.cows.bookings.store', $cow), [
+            'buyer_name' => 'Pembeli Jadi',
+            'buyer_address' => 'Alamat Pembeli',
+            'buyer_whatsapp' => '6281234567890',
+            'down_payment' => 4000000,
+        ]);
+
+        $this->patch(route('admin.cows.sold', $cow), [
+            'buyer_name' => 'Pembeli Jadi',
+            'buyer_address' => 'Alamat Pembeli',
+            'buyer_whatsapp' => '6281234567890',
+            'sale_amount' => 32000000,
+        ])->assertRedirect();
+
+        $booking = $cow->bookings()->firstOrFail()->fresh();
+        $this->assertNotNull($booking->converted_to_sale_at);
+        $this->assertNull($booking->cancelled_at);
+        $this->assertDatabaseHas('cows', ['id' => $cow->id, 'status' => 'sold']);
+        $this->assertDatabaseHas('livestock_tags', ['id' => $tag->id, 'cow_id' => null]);
+    }
+
+    public function test_catalog_shows_price_range_and_fixed_whatsapp_negotiation_link(): void
+    {
+        $cow = $this->createCow([
+            'name' => 'Sapi Harga Range',
+            'price' => null,
+            'price_min' => 60000000,
+            'price_max' => 70000000,
+        ]);
+
+        $this->get(route('catalog'))
+            ->assertOk()
+            ->assertSee('Rp 60.000.000 – 70.000.000')
+            ->assertSee('NEGO VIA WHATSAPP')
+            ->assertSee('wa.me/6289525378346', false)
+            ->assertSee('Sapi%20Harga%20Range', false)
+            ->assertSee(rawurlencode(CowPublicUrl::for($cow)), false);
+    }
+
+    public function test_public_profile_embeds_youtube_video_for_weight_records(): void
+    {
+        $cow = $this->createCow();
+        $cow->weightLogs()->create([
+            'weighed_at' => '2026-10-12',
+            'weight_kg' => 415.5,
+            'youtube_url' => 'https://youtu.be/abcdefghijk',
+        ]);
+
+        $this->get(route('cows.show', $cow->slug))
+            ->assertOk()
+            ->assertSee('<iframe src="https://www.youtube-nocookie.com/embed/abcdefghijk"', false)
+            ->assertSee(rawurlencode(CowPublicUrl::for($cow)), false);
+    }
+
+    public function test_admin_can_upload_and_remove_multiple_cow_photos(): void
+    {
+        Storage::fake('public');
+        $cow = $this->createCow();
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.cows.update', $cow), [
+                'tag_number' => $cow->tag_number,
+                'name' => $cow->name,
+                'breed' => $cow->breed,
+                'gender' => $cow->gender,
+                'arrived_at' => $cow->arrived_at->toDateString(),
+                'price_min' => '25000000',
+                'price_max' => '30000000',
+                'photos' => [
+                    UploadedFile::fake()->image('front.jpg'),
+                    UploadedFile::fake()->image('back.jpg'),
+                ],
+            ])
+            ->assertRedirect(route('admin.cows.show', $cow));
+
+        $this->assertCount(2, $cow->photos()->get());
+        $this->get(route('cows.show', $cow->slug))
+            ->assertOk()
+            ->assertSee('Foto Sapi Uji')
+            ->assertSee('/storage/cows/', false)
+            ->assertSee('data-gallery-main', false)
+            ->assertSee('data-gallery-thumbnail', false)
+            ->assertSee('animal-gallery-thumbnails', false)
+            ->assertDontSee('class="cow-gallery"', false);
+        $photo = $cow->photos()->firstOrFail();
+        $this->actingAs($admin)
+            ->put(route('admin.cows.update', $cow), [
+                'tag_number' => $cow->tag_number,
+                'name' => $cow->name,
+                'breed' => $cow->breed,
+                'gender' => $cow->gender,
+                'arrived_at' => $cow->arrived_at->toDateString(),
+                'price_min' => '25000000',
+                'price_max' => '30000000',
+                'remove_photos' => [$photo->id],
+            ])
+            ->assertRedirect(route('admin.cows.show', $cow));
+
+        $this->assertCount(1, $cow->photos()->get());
+    }
+
+    public function test_admin_can_save_a_youtube_video_for_a_weight_record(): void
+    {
+        $cow = $this->createCow();
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->post(route('admin.cows.weights.store', $cow), [
+                'weighed_at' => '2026-10-12',
+                'weight_kg' => 415.5,
+                'youtube_url' => 'https://youtu.be/abcdefghijk',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('weight_logs', [
+            'cow_id' => $cow->id,
+            'youtube_url' => 'https://youtu.be/abcdefghijk',
+        ]);
     }
 
     public function test_public_weight_chart_plots_records_in_chronological_order(): void
@@ -221,6 +466,50 @@ class FarmManagementTest extends TestCase
         $this->actingAs(User::factory()->create(['is_admin' => false]))
             ->get(route('admin.dashboard'))
             ->assertForbidden();
+    }
+
+    public function test_admin_dashboard_shows_inventory_and_six_month_sales_charts(): void
+    {
+        $this->createCow(['name' => 'Tersedia']);
+        $bookedCow = $this->createCow(['name' => 'Booking', 'status' => 'booked']);
+        $soldLastMonth = $this->createCow(['name' => 'Terjual Bulan Lalu', 'status' => 'sold']);
+        $soldThisMonth = $this->createCow(['name' => 'Terjual Bulan Ini', 'status' => 'sold']);
+        $bookedCow->bookings()->create([
+            'buyer_name' => 'Pembeli Booking',
+            'buyer_address' => 'Alamat pembeli',
+            'buyer_whatsapp' => '6281234567890',
+            'down_payment' => 5000000,
+            'booked_at' => now(),
+        ]);
+        CowSale::query()->create([
+            'cow_id' => $soldLastMonth->id,
+            'buyer_name' => 'Pembeli Lalu',
+            'buyer_address' => 'Alamat pembeli',
+            'buyer_whatsapp' => '6281234567890',
+            'sale_amount' => 50000000,
+            'sold_at' => now()->startOfMonth()->subMonth()->addDays(3),
+        ]);
+        CowSale::query()->create([
+            'cow_id' => $soldThisMonth->id,
+            'buyer_name' => 'Pembeli Bulan Ini',
+            'buyer_address' => 'Alamat pembeli',
+            'buyer_whatsapp' => '6281234567890',
+            'sale_amount' => 25000000,
+            'sold_at' => now()->startOfMonth()->addDays(2),
+        ]);
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee('sales-chart-title', false)
+            ->assertSee('Omzet 6 bulan terakhir')
+            ->assertSee('stock-chart-title', false)
+            ->assertSee('Status inventaris')
+            ->assertSee('75.000.000')
+            ->assertSee('25.000.000')
+            ->assertSee('5.000.000')
+            ->assertSee('1 tersedia')
+            ->assertSee('2 terjual');
     }
 
     public function test_admin_can_sign_in_to_the_management_panel(): void
@@ -374,7 +663,7 @@ class FarmManagementTest extends TestCase
         $cow = $this->createCow();
         $tag = $this->createTag($cow);
         $this->actingAs(User::factory()->create(['is_admin' => true]))
-            ->patch(route('admin.cows.sold', $cow))
+            ->patch(route('admin.cows.sold', $cow), $this->saleData())
             ->assertRedirect(route('admin.cows.show', $cow));
 
         $this->assertDatabaseHas('cows', ['id' => $cow->id, 'status' => 'sold']);
@@ -481,7 +770,7 @@ class FarmManagementTest extends TestCase
         $newCow = $this->createCow(['name' => 'Sapi Kedua']);
 
         $this->actingAs(User::factory()->create(['is_admin' => true]))
-            ->patch(route('admin.cows.sold', $oldCow))
+            ->patch(route('admin.cows.sold', $oldCow), $this->saleData())
             ->assertRedirect();
 
         $this->actingAs(User::factory()->create(['is_admin' => true]))
@@ -510,7 +799,7 @@ class FarmManagementTest extends TestCase
         $this->assertSame(2, LivestockTagAssignment::query()->where('livestock_tag_id', $tag->id)->count());
 
         $this->actingAs(User::factory()->create(['is_admin' => true]))
-            ->patch(route('admin.cows.sold', $newCow))
+            ->patch(route('admin.cows.sold', $newCow), $this->saleData())
             ->assertRedirect();
 
         $this->assertSame($tag->slug.'-sold2', $newCow->fresh()->slug);
@@ -524,7 +813,7 @@ class FarmManagementTest extends TestCase
         $oldCow = $this->createCow(['name' => 'Sapi Sebelumnya']);
         $tag = $this->createTag($oldCow);
         $admin = User::factory()->create(['is_admin' => true]);
-        $this->actingAs($admin)->patch(route('admin.cows.sold', $oldCow));
+        $this->actingAs($admin)->patch(route('admin.cows.sold', $oldCow), $this->saleData());
 
         $this->actingAs($admin)
             ->post(route('admin.cows.store'), [
@@ -617,6 +906,74 @@ class FarmManagementTest extends TestCase
             ->assertSee('name="home_show_hero"', false);
     }
 
+    public function test_home_featured_cows_follow_admin_selection_order_and_scroll_horizontally(): void
+    {
+        $cows = collect([
+            $this->createCow(['name' => 'Pilihan Empat']),
+            $this->createCow(['name' => 'Pilihan Dua']),
+            $this->createCow(['name' => 'Pilihan Tiga']),
+            $this->createCow(['name' => 'Pilihan Satu']),
+            $this->createCow(['name' => 'Tidak Dipilih']),
+        ]);
+        SiteSetting::setMany([
+            'home_featured_cow_ids' => json_encode([
+                $cows[3]->id,
+                $cows[1]->id,
+                $cows[2]->id,
+                $cows[0]->id,
+            ], JSON_THROW_ON_ERROR),
+        ]);
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('class="featured-cow-track"', false)
+            ->assertSeeInOrder(['Pilihan Satu', 'Pilihan Dua', 'Pilihan Tiga', 'Pilihan Empat'])
+            ->assertDontSee('Tidak Dipilih');
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->get(route('admin.settings.edit'))
+            ->assertOk()
+            ->assertSee('Pilih katalog pilihan')
+            ->assertSee('hingga 9 sapi tersedia')
+            ->assertSee('name="featured_cow_ids[]"', false);
+    }
+
+    public function test_admin_can_save_up_to_nine_available_home_featured_cows(): void
+    {
+        $cows = collect(range(1, 10))
+            ->map(fn ($number) => $this->createCow(['name' => 'Featured '.$number]));
+        $admin = User::factory()->create(['is_admin' => true]);
+        $payload = [
+            'farm_name' => 'Dedy Jaya Farm',
+            'public_url' => 'https://dedijaya.test',
+            'hero_eyebrow' => 'PETERNAKAN BANYUMAS',
+            'hero_title' => 'Ternak terpilih',
+            'hero_description' => 'Profil sapi pilihan.',
+            'home_show_hero' => '1',
+            'home_show_traceability' => '1',
+            'home_show_featured' => '1',
+            'home_show_care_story' => '1',
+            'home_show_contact' => '1',
+            'address' => 'Banyumas',
+            'featured_cow_ids' => $cows->take(9)->pluck('id')->all(),
+        ];
+
+        $this->actingAs($admin)
+            ->put(route('admin.settings.update'), $payload)
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            $cows->take(9)->pluck('id')->all(),
+            json_decode(SiteSetting::get('home_featured_cow_ids'), true, 512, JSON_THROW_ON_ERROR),
+        );
+
+        $this->put(route('admin.settings.update'), [
+            ...$payload,
+            'featured_cow_ids' => $cows->pluck('id')->all(),
+        ])->assertSessionHasErrors('featured_cow_ids');
+    }
+
     public function test_sample_farm_seeder_creates_forty_cows_only_once(): void
     {
         $this->seed(SampleFarmSeeder::class);
@@ -628,6 +985,16 @@ class FarmManagementTest extends TestCase
         $this->assertSame(80, WeightLog::query()->count());
         $this->assertDatabaseHas('cows', ['tag_number' => 'DJF-1011', 'name' => 'Mahesa']);
         $this->assertDatabaseHas('cows', ['tag_number' => 'DJF-1040', 'name' => 'Cempaka']);
+        $this->assertDatabaseHas('cows', [
+            'tag_number' => 'DJF-1001',
+            'price' => null,
+            'price_min' => 33750000,
+            'price_max' => 35750000,
+        ]);
+        $this->assertSame(40, Cow::query()
+            ->whereNotNull('price_min')
+            ->whereNotNull('price_max')
+            ->count());
     }
 
     public function test_sample_farm_seeder_adds_missing_demo_cows_without_overwriting_existing_cows(): void
@@ -639,7 +1006,47 @@ class FarmManagementTest extends TestCase
 
         $this->assertSame(41, Cow::query()->count());
         $this->assertSame('Sapi Milik Peternakan', $existingCow->fresh()->name);
+        $this->assertSame(25000000, $existingCow->fresh()->price);
+        $this->assertNull($existingCow->fresh()->price_min);
         $this->assertSame(40, LivestockTag::query()->count());
+    }
+
+    public function test_sample_farm_seeder_migrates_existing_demo_prices_to_ranges(): void
+    {
+        $existingDemoCow = $this->createCow([
+            'tag_number' => 'DJF-1001',
+            'name' => 'Bima tersimpan',
+            'price' => 34750000,
+        ]);
+
+        $this->seed(SampleFarmSeeder::class);
+        $this->seed(SampleFarmSeeder::class);
+
+        $existingDemoCow->refresh();
+        $this->assertSame('Bima tersimpan', $existingDemoCow->name);
+        $this->assertNull($existingDemoCow->price);
+        $this->assertSame(33750000, $existingDemoCow->price_min);
+        $this->assertSame(35750000, $existingDemoCow->price_max);
+        $this->assertSame(40, Cow::query()->count());
+    }
+
+    public function test_sample_farm_seeder_expands_migration_backfilled_fixed_prices_to_ranges(): void
+    {
+        $existingDemoCow = $this->createCow([
+            'tag_number' => 'DJF-1001',
+            'name' => 'Bima tersimpan',
+            'price' => 34750000,
+            'price_min' => 34750000,
+            'price_max' => 34750000,
+        ]);
+
+        $this->seed(SampleFarmSeeder::class);
+
+        $existingDemoCow->refresh();
+        $this->assertSame('Bima tersimpan', $existingDemoCow->name);
+        $this->assertNull($existingDemoCow->price);
+        $this->assertSame(33750000, $existingDemoCow->price_min);
+        $this->assertSame(35750000, $existingDemoCow->price_max);
     }
 
     /**
@@ -658,6 +1065,19 @@ class FarmManagementTest extends TestCase
             'price' => 25000000,
             'status' => 'available',
         ], $overrides));
+    }
+
+    /**
+     * @return array<string, int|string>
+     */
+    private function saleData(): array
+    {
+        return [
+            'buyer_name' => 'Pembeli Test',
+            'buyer_address' => 'Alamat Pembeli Test',
+            'buyer_whatsapp' => '6281234567890',
+            'sale_amount' => 30000000,
+        ];
     }
 
     private function createTag(Cow $cow): LivestockTag

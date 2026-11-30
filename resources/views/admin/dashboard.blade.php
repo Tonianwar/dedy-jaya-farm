@@ -14,9 +14,93 @@
     <div class="stats-grid">
         <article class="stat-card stat-card-dark"><span>Total individu tercatat</span><strong>{{ number_format($totalCows) }}</strong><small>Setiap ekor punya profil dan QR unik</small></article>
         <article class="stat-card"><span>Tersedia di katalog</span><strong>{{ number_format($availableCows) }}</strong><small>Dapat dilihat calon pembeli</small></article>
+        <article class="stat-card"><span>Sedang terbooking</span><strong>{{ number_format($bookedCows) }}</strong><small>QR tetap terpasang</small></article>
         <article class="stat-card"><span>Sudah terjual</span><strong>{{ number_format($soldCows) }}</strong><small>Histori dan QR tetap tersimpan</small></article>
-        <article class="stat-card"><span>Catatan pemeliharaan</span><strong>{{ number_format($weightEntries + $healthEntries) }}</strong><small>{{ $weightEntries }} timbang · {{ $healthEntries }} kesehatan</small></article>
+        <article class="stat-card"><span>Total omzet tercatat</span><strong class="stat-revenue">Rp {{ number_format($totalRevenue, 0, ',', '.') }}</strong><small>DP booking aktif Rp {{ number_format($activeBookingDeposits, 0, ',', '.') }}</small></article>
     </div>
+
+    @php
+        $chartWidth = 760;
+        $chartHeight = 270;
+        $chartTop = 24;
+        $chartBottom = 195;
+        $chartMaxRevenue = max(10000000, ceil($monthlySales->max('revenue') / 10000000) * 10000000);
+        $chartTicks = collect(range(0, 3))->map(fn ($index) => [
+            'y' => $chartBottom - $index * (($chartBottom - $chartTop) / 3),
+            'value' => $chartMaxRevenue * $index / 3,
+        ]);
+    @endphp
+    <section class="dashboard-charts" aria-label="Analisis bisnis peternakan">
+        <article class="admin-panel dashboard-chart-panel">
+            <div class="section-heading">
+                <div><p class="eyebrow eyebrow-green">PERFORMA PENJUALAN</p><h2>Omzet 6 bulan terakhir</h2><p class="dashboard-chart-subtitle">Nilai penjualan per bulan; angka di bawah grafik menunjukkan jumlah sapi terjual.</p></div>
+                <span class="dashboard-chart-highlight">Bulan ini<strong>Rp {{ number_format($salesThisMonth['revenue'], 0, ',', '.') }}</strong></span>
+            </div>
+            <div class="dashboard-chart-scroll">
+                <svg class="dashboard-sales-chart" viewBox="0 0 {{ $chartWidth }} {{ $chartHeight }}" role="img" aria-labelledby="sales-chart-title sales-chart-description">
+                    <title id="sales-chart-title">Grafik omzet penjualan enam bulan terakhir</title>
+                    <desc id="sales-chart-description">Grafik batang menunjukkan omzet bulanan dan jumlah sapi terjual.</desc>
+                    @foreach ($chartTicks as $tick)
+                        <line class="dashboard-chart-gridline" x1="62" y1="{{ $tick['y'] }}" x2="748" y2="{{ $tick['y'] }}"></line>
+                        <text class="dashboard-chart-axis-label" x="54" y="{{ $tick['y'] + 4 }}" text-anchor="end">{{ number_format($tick['value'] / 1000000, 0, ',', '.') }} jt</text>
+                    @endforeach
+                    @foreach ($monthlySales as $index => $month)
+                        @php
+                            $barHeight = $month['revenue'] > 0 ? ($month['revenue'] / $chartMaxRevenue) * ($chartBottom - $chartTop) : 0;
+                            $barX = 82 + $index * 112;
+                        @endphp
+                        <rect class="dashboard-sales-bar {{ $month['revenue'] > 0 ? '' : 'dashboard-sales-bar-empty' }}" x="{{ $barX }}" y="{{ $chartBottom - $barHeight }}" width="48" height="{{ max($barHeight, 2) }}" rx="5">
+                            <title>{{ $month['month'] }}: Rp {{ number_format($month['revenue'], 0, ',', '.') }} · {{ $month['count'] }} sapi terjual</title>
+                        </rect>
+                        <text class="dashboard-chart-month" x="{{ $barX + 24 }}" y="220" text-anchor="middle">{{ $month['label'] }}</text>
+                        <text class="dashboard-chart-count" x="{{ $barX + 24 }}" y="242" text-anchor="middle">{{ $month['count'] }} sapi</text>
+                    @endforeach
+                </svg>
+            </div>
+            @if ($monthlySales->sum('count') === 0)
+                <p class="dashboard-chart-empty">Belum ada transaksi penjualan dalam enam bulan terakhir.</p>
+            @endif
+        </article>
+
+        <article class="admin-panel dashboard-chart-panel dashboard-stock-panel">
+            <div class="section-heading">
+                <div><p class="eyebrow eyebrow-green">KONDISI TERNAK</p><h2>Status inventaris</h2><p class="dashboard-chart-subtitle">Posisi seluruh sapi yang tercatat saat ini.</p></div>
+            </div>
+            <div class="dashboard-stock-content">
+                <div class="dashboard-stock-donut">
+                    <svg viewBox="0 0 120 120" role="img" aria-labelledby="stock-chart-title stock-chart-description">
+                        <title id="stock-chart-title">Komposisi status sapi</title>
+                        <desc id="stock-chart-description">{{ $availableCows }} tersedia, {{ $bookedCows }} terbooking, {{ $soldCows }} terjual, dari {{ $statusTotal }} individu.</desc>
+                        <circle class="dashboard-stock-track" cx="60" cy="60" r="48"></circle>
+                        @foreach ($statusSegments->where('count', '>', 0) as $segment)
+                            <circle
+                                class="dashboard-stock-segment"
+                                cx="60"
+                                cy="60"
+                                r="48"
+                                stroke="{{ $segment['color'] }}"
+                                stroke-dasharray="{{ $segment['length'] }} {{ $statusCircumference - $segment['length'] }}"
+                                stroke-dashoffset="{{ -$segment['offset'] }}">
+                            </circle>
+                        @endforeach
+                        <text class="dashboard-stock-total" x="60" y="58" text-anchor="middle">{{ number_format($statusTotal) }}</text>
+                        <text class="dashboard-stock-total-label" x="60" y="74" text-anchor="middle">INDIVIDU</text>
+                    </svg>
+                </div>
+                <div class="dashboard-stock-legend">
+                    @foreach ($statusSegments as $segment)
+                        <div class="dashboard-stock-legend-item">
+                            <span class="dashboard-stock-dot" style="--status-color: {{ $segment['color'] }}"></span>
+                            <span>{{ $segment['label'] }}</span>
+                            <strong>{{ number_format($segment['count']) }}</strong>
+                            <small>{{ $statusTotal > 0 ? number_format($segment['count'] / $statusTotal * 100, 0) : 0 }}%</small>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+            <div class="dashboard-booking-note"><span>DP aktif</span><strong>Rp {{ number_format($activeBookingDeposits, 0, ',', '.') }}</strong></div>
+        </article>
+    </section>
 
     <section class="admin-panel">
         <div class="section-heading">
@@ -32,8 +116,8 @@
                             <tr>
                                 <td><strong>{{ $cow->display_name }}</strong><small>Tag {{ $cow->tag_number }}</small></td>
                                 <td>{{ $cow->breed }}</td>
-                                <td>{{ $cow->price !== null ? 'Rp '.number_format($cow->price, 0, ',', '.') : '—' }}</td>
-                                <td><span class="status-pill {{ $cow->status === 'sold' ? 'status-sold' : 'status-available' }}">{{ $cow->status === 'sold' ? 'Terjual' : 'Tersedia' }}</span></td>
+                                <td>{{ $cow->price_range_label }}</td>
+                                <td><span class="status-pill status-{{ $cow->status }}">{{ ['available' => 'Tersedia', 'booked' => 'Terbooking', 'sold' => 'Terjual'][$cow->status] ?? $cow->status }}</span></td>
                                 <td><a class="text-link" href="{{ route('admin.cows.show', $cow) }}">Kelola ↗</a></td>
                             </tr>
                         @endforeach

@@ -2,16 +2,23 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Cow;
 use App\Models\SiteSetting;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class AdminSettingsController extends Controller
 {
     public function edit(): View
     {
+        $featuredCowSetting = SiteSetting::get('home_featured_cow_ids');
+        $selectedFeaturedCowIds = $featuredCowSetting === null
+            ? Cow::query()->where('status', 'available')->latest('created_at')->limit(3)->pluck('id')->all()
+            : json_decode($featuredCowSetting, true, 512, JSON_THROW_ON_ERROR);
+
         return view('admin.settings.edit', [
             'farmName' => SiteSetting::get('farm_name', 'Dedy Jaya Farm'),
             'publicUrl' => SiteSetting::get('public_url', config('app.url')),
@@ -28,6 +35,12 @@ class AdminSettingsController extends Controller
                 'home_show_care_story' => SiteSetting::get('home_show_care_story', '1') === '1',
                 'home_show_contact' => SiteSetting::get('home_show_contact', '1') === '1',
             ],
+            'availableCows' => Cow::query()
+                ->where('status', 'available')
+                ->with('latestWeightLog')
+                ->latest('created_at')
+                ->get(),
+            'selectedFeaturedCowIds' => $selectedFeaturedCowIds,
             'address' => SiteSetting::get('address', 'Purbadana, Kembaran, Banyumas, Jawa Tengah'),
             'contactPhone' => SiteSetting::get('contact_phone', ''),
             'contactEmail' => SiteSetting::get('contact_email', ''),
@@ -95,6 +108,13 @@ class AdminSettingsController extends Controller
             'home_show_featured' => ['sometimes', 'boolean'],
             'home_show_care_story' => ['sometimes', 'boolean'],
             'home_show_contact' => ['sometimes', 'boolean'],
+            'featured_cow_ids' => ['nullable', 'array', 'max:9'],
+            'featured_cow_ids.*' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists('cows', 'id')->where('status', 'available'),
+            ],
             'address' => ['required', 'string', 'max:255'],
             'contact_phone' => ['nullable', 'string', 'max:40'],
             'contact_email' => ['nullable', 'email', 'max:150'],
@@ -104,6 +124,11 @@ class AdminSettingsController extends Controller
         ]);
 
         $data['public_url'] = rtrim($data['public_url'], '/');
+        $data['home_featured_cow_ids'] = json_encode(
+            $data['featured_cow_ids'] ?? [],
+            JSON_THROW_ON_ERROR,
+        );
+        unset($data['featured_cow_ids']);
         foreach ([
             'home_show_hero',
             'home_show_traceability',

@@ -24,12 +24,26 @@
                 </label>
                 <label>Tanggal lahir<input type="date" name="birth_date" value="{{ old('birth_date', $cow->birth_date?->format('Y-m-d')) }}" max="{{ now()->toDateString() }}"></label>
                 <label><span class="label-caption">Tanggal masuk kandang <span class="required">*</span></span><input type="date" name="arrived_at" value="{{ old('arrived_at', $cow->arrived_at?->format('Y-m-d') ?? now()->toDateString()) }}" max="{{ now()->toDateString() }}" required></label>
-                <label>Harga jual (Rp)<input type="number" name="price" value="{{ old('price', $cow->price) }}" min="0" step="1000" placeholder="Kosongkan jika belum ditentukan"></label>
+                <label>Harga minimum (Rp)<input type="number" name="price_min" value="{{ old('price_min', $cow->price_min ?? $cow->price) }}" min="0" step="1000" placeholder="Opsional"></label>
+                <label>Harga maksimum (Rp)<input type="number" name="price_max" value="{{ old('price_max', $cow->price_max ?? $cow->price) }}" min="0" step="1000" placeholder="Isi jika menggunakan rentang"></label>
                 @unless ($editing)
                     <label>Bobot awal (kg)<input type="number" name="initial_weight_kg" value="{{ old('initial_weight_kg') }}" min="1" max="2000" step="0.1" placeholder="Opsional"></label>
                     <label class="form-span">QR fisik (opsional)<select name="livestock_tag_id"><option value="">Pasangkan nanti dari menu QR ternak</option>@foreach ($reusableTags as $tag)<option value="{{ $tag->id }}" @selected(old('livestock_tag_id', request('livestock_tag_id')) == $tag->id)>{{ $tag->code }} · {{ $tag->slug }}{{ $tag->cow_id ? ' · sebelumnya milik sapi terjual' : ' · belum digunakan' }}</option>@endforeach</select><small>QR dibuat dan dikelola terpisah dari data sapi, lalu dapat dipasangkan di sini atau dari halaman kelola sapi.</small></label>
                 @endunless
-                <label class="form-span">Foto sapi<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG, atau WebP · maksimal 8 MB</small></label>
+                <label class="form-span">Foto sapi (bisa pilih beberapa)<input type="file" name="photos[]" accept="image/jpeg,image/png,image/webp" multiple><small>Maksimal 10 foto · JPG, PNG, atau WebP · setiap foto maksimal 8 MB</small></label>
+                @if ($editing && $cow->photos->isNotEmpty())
+                    <div class="form-span photo-management">
+                        <strong>Foto tersimpan</strong>
+                        <div class="photo-management-grid">
+                            @foreach ($cow->photos as $photo)
+                                <label>
+                                    <img src="{{ $photo->photo_url }}" alt="Foto {{ $cow->display_name }}">
+                                    <span><input type="checkbox" name="remove_photos[]" value="{{ $photo->id }}"> Hapus foto</span>
+                                </label>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
                 <label class="form-span">Catatan profil<textarea name="description" rows="4" maxlength="5000" placeholder="Informasi tambahan tentang sapi">{{ old('description', $cow->description) }}</textarea></label>
             </div>
             <div class="form-actions"><a class="button button-outline" href="{{ $editing ? route('admin.cows.show', $cow) : route('admin.cows.index') }}">Batal</a><button class="button button-dark" type="submit">{{ $editing ? 'Simpan perubahan' : 'Simpan & buat profil' }}</button></div>

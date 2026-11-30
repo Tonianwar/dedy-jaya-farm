@@ -16,6 +16,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'birth_date',
     'arrived_at',
     'price',
+    'price_min',
+    'price_max',
     'initial_weight_kg',
     'description',
     'photo_path',
@@ -31,8 +33,33 @@ class Cow extends Model
             'arrived_at' => 'date',
             'sold_at' => 'datetime',
             'price' => 'integer',
+            'price_min' => 'integer',
+            'price_max' => 'integer',
             'initial_weight_kg' => 'decimal:2',
         ];
+    }
+
+    public function bookings(): HasMany
+    {
+        return $this->hasMany(CowBooking::class);
+    }
+
+    public function activeBooking(): HasOne
+    {
+        return $this->hasOne(CowBooking::class)
+            ->whereNull('cancelled_at')
+            ->whereNull('converted_to_sale_at')
+            ->latestOfMany('booked_at');
+    }
+
+    public function sale(): HasOne
+    {
+        return $this->hasOne(CowSale::class);
+    }
+
+    public function photos(): HasMany
+    {
+        return $this->hasMany(CowPhoto::class)->orderBy('sort_order')->orderBy('id');
     }
 
     public function weightLogs(): HasMany
@@ -70,6 +97,22 @@ class Cow extends Model
         return $this->name ?: 'Sapi '.$this->tag_number;
     }
 
+    public function getPriceRangeLabelAttribute(): string
+    {
+        $minimum = $this->price_min ?? $this->price;
+        $maximum = $this->price_max ?? $this->price;
+
+        if ($minimum === null) {
+            return 'Hubungi kami';
+        }
+
+        $minimumLabel = 'Rp '.number_format((int) $minimum, 0, ',', '.');
+
+        return $maximum !== null && (int) $maximum !== (int) $minimum
+            ? $minimumLabel.' – '.number_format((int) $maximum, 0, ',', '.')
+            : $minimumLabel;
+    }
+
     public function getAgeLabelAttribute(): ?string
     {
         if (! $this->birth_date) {
@@ -92,6 +135,14 @@ class Cow extends Model
 
     public function getPhotoUrlAttribute(): ?string
     {
+        $galleryPhoto = $this->relationLoaded('photos')
+            ? $this->getRelation('photos')->first()
+            : $this->photos()->first();
+
+        if ($galleryPhoto) {
+            return $galleryPhoto->photo_url;
+        }
+
         if (! $this->photo_path) {
             return null;
         }

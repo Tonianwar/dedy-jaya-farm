@@ -78,13 +78,34 @@ class SampleFarmSeeder extends Seeder
 
         foreach ($cows as [$tagNumber, $name, $breed, $gender, $ageMonths, $weight, $price, $description, $photo]) {
             $qrCode = 'QR-'.$tagNumber;
+            $priceMin = $price - 1_000_000;
+            $priceMax = $price + 1_000_000;
 
-            if (Cow::query()->where('tag_number', $tagNumber)->exists()) {
+            $existingCow = Cow::query()->where('tag_number', $tagNumber)->first();
+
+            if ($existingCow) {
+                $hasLegacyFixedPrice = $existingCow->price === $price
+                    && (
+                        ($existingCow->price_min === null && $existingCow->price_max === null)
+                        || (
+                            (int) $existingCow->price_min === $price
+                            && (int) $existingCow->price_max === $price
+                        )
+                    );
+
+                if ($hasLegacyFixedPrice) {
+                    $existingCow->update([
+                        'price' => null,
+                        'price_min' => $priceMin,
+                        'price_max' => $priceMax,
+                    ]);
+                }
+
                 continue;
             }
 
             $arrivedAt = now()->subMonths(5)->subDays(random_int(1, 25))->toDateString();
-            DB::transaction(function () use ($tagNumber, $name, $breed, $gender, $ageMonths, $weight, $price, $description, $photo, $arrivedAt, $qrCode): void {
+            DB::transaction(function () use ($tagNumber, $name, $breed, $gender, $ageMonths, $weight, $priceMin, $priceMax, $description, $photo, $arrivedAt, $qrCode): void {
                 $qrTag = LivestockTag::query()
                     ->where('code', $qrCode)
                     ->lockForUpdate()
@@ -102,7 +123,8 @@ class SampleFarmSeeder extends Seeder
                     'gender' => $gender,
                     'birth_date' => now()->subMonths($ageMonths)->toDateString(),
                     'arrived_at' => $arrivedAt,
-                    'price' => $price,
+                    'price_min' => $priceMin,
+                    'price_max' => $priceMax,
                     'initial_weight_kg' => $weight - random_int(22, 47),
                     'description' => $description,
                     'photo_path' => $photo,

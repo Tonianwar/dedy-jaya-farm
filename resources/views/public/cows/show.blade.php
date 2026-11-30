@@ -6,15 +6,40 @@
     <div class="breadcrumbs"><a href="{{ route('catalog') }}">Katalog sapi</a><span>/</span><span>{{ $cow->tag_number }}</span></div>
 
     <section class="animal-hero">
-        <div class="animal-photo">
-            @if ($cow->photo_url)
-                <img src="{{ $cow->photo_url }}" alt="Foto {{ $cow->display_name }}" loading="lazy">
-            @else
-                <span class="image-placeholder" aria-hidden="true">✳</span>
+        <div class="animal-gallery" data-image-gallery>
+            <div class="animal-photo">
+                @if ($cow->photos->isNotEmpty())
+                    @php
+                        $firstPhoto = $cow->photos->first();
+                    @endphp
+                    <img data-gallery-main src="{{ $firstPhoto->photo_url }}" alt="{{ $firstPhoto->caption ?: 'Foto '.$cow->display_name }}" fetchpriority="high">
+                @elseif ($cow->photo_url)
+                    <img data-gallery-main src="{{ $cow->photo_url }}" alt="Foto {{ $cow->display_name }}" fetchpriority="high">
+                @else
+                    <span class="image-placeholder" aria-hidden="true">✳</span>
+                @endif
+                <span class="status-pill status-{{ $cow->status }}">
+                    {{ ['available' => 'Tersedia', 'booked' => 'Sedang di-booking', 'sold' => 'Sudah terjual'][$cow->status] ?? $cow->status }}
+                </span>
+            </div>
+            @if ($cow->photos->count() > 1)
+                <div class="animal-gallery-thumbnails" role="group" aria-label="Pilih foto {{ $cow->display_name }}">
+                    @foreach ($cow->photos as $index => $photo)
+                        <button
+                            class="animal-gallery-thumbnail"
+                            type="button"
+                            data-gallery-thumbnail
+                            data-image-url="{{ $photo->photo_url }}"
+                            data-image-alt="{{ $photo->caption ?: 'Foto '.$cow->display_name }}"
+                            data-image-caption="{{ $photo->caption }}"
+                            aria-label="Tampilkan foto {{ $index + 1 }}{{ $photo->caption ? ': '.$photo->caption : '' }}"
+                            aria-pressed="{{ $loop->first ? 'true' : 'false' }}">
+                            <img src="{{ $photo->photo_url }}" alt="" loading="lazy">
+                        </button>
+                    @endforeach
+                </div>
+                <p class="animal-gallery-caption" data-gallery-caption aria-live="polite" {{ $firstPhoto->caption ? '' : 'hidden' }}>{{ $firstPhoto->caption }}</p>
             @endif
-            <span class="status-pill {{ $cow->status === 'sold' ? 'status-sold' : 'status-available' }}">
-                {{ $cow->status === 'sold' ? 'Sudah terjual' : 'Tersedia' }}
-            </span>
         </div>
         <div class="animal-intro">
             <p class="eyebrow eyebrow-green">PROFIL TERNAK · TAG {{ $cow->tag_number }}</p>
@@ -25,10 +50,12 @@
             <div class="animal-price-card">
                 <div>
                     <span class="field-label">HARGA</span>
-                    <strong class="price price-large">{{ $cow->price !== null ? 'Rp '.number_format($cow->price, 0, ',', '.') : 'Hubungi kami' }}</strong>
+                    <strong class="price price-large">{{ $cow->price_range_label }}</strong>
                 </div>
-                @if ($cow->status === 'available' && $whatsappUrl)
-                    <a class="button button-whatsapp" href="{{ $whatsappUrl }}" target="_blank" rel="noopener noreferrer">Tanya via WhatsApp <span aria-hidden="true">↗</span></a>
+                @if ($cow->status === 'available')
+                    <a class="button button-negotiate" href="{{ $whatsappUrl }}" target="_blank" rel="noopener noreferrer">NEGO VIA WHATSAPP <span aria-hidden="true">↗</span></a>
+                @elseif ($cow->status === 'booked')
+                    <span class="sold-note">Sapi sedang dalam proses booking</span>
                 @elseif ($cow->status === 'sold')
                     <span class="sold-note">Sapi ini sudah terjual</span>
                 @endif
@@ -146,7 +173,11 @@
                         <div class="history-main">
                             <div class="history-card-heading"><strong>{{ number_format((float) $log->weight_kg, 1, ',', '.') }} kg</strong><time>{{ $log->weighed_at->format('d/m/Y') }}</time></div>
                             @if ($log->note)<p>{{ $log->note }}</p>@endif
-                            @if ($log->photo_path)
+                            @if ($log->youtube_embed_url)
+                                <div class="video-frame">
+                                    <iframe src="{{ $log->youtube_embed_url }}" title="Video penimbangan {{ $cow->display_name }} {{ $log->weighed_at->format('d/m/Y') }}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+                                </div>
+                            @elseif ($log->photo_path)
                                 <a class="photo-link" href="{{ asset('storage/'.$log->photo_path) }}" target="_blank" rel="noopener noreferrer">Lihat dokumentasi penimbangan ↗</a>
                             @endif
                         </div>

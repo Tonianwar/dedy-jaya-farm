@@ -9,6 +9,9 @@ Website Smart Livestock Traceability untuk katalog sapi, profil publik per indiv
 - Histori penimbangan, pertumbuhan bobot, kesehatan, vaksinasi, pengobatan, dan perawatan.
 - Video perawatan ditampilkan melalui embed YouTube; unggah video langsung tidak tersedia.
 - Dashboard admin untuk mendaftarkan sapi baru, memperbarui data, merekam histori, dan menandai sapi terjual. Profil serta histori sapi terjual tetap tersimpan.
+- Status sapi tersedia, terbooking, atau terjual dikelola terpisah. Booking menyimpan data pemesan dan DP, dapat dibatalkan tanpa melepas QR, dan riwayat pembatalan tetap tersimpan. Penjualan menyimpan data pembeli serta nilai transaksi dan melepas QR untuk dipakai kembali. Data pribadi transaksi hanya ditampilkan di panel admin.
+- Harga katalog dapat disimpan sebagai rentang, foto sapi mendukung galeri beberapa gambar, dan video penimbangan/perawatan menggunakan embed YouTube.
+- Tombol negosiasi di katalog mengarahkan pelanggan ke WhatsApp `+62 895-2537-8346` dengan pesan otomatis berisi identitas sapi.
 - QR tag fisik memiliki URL stabil dan dapat dipindah ke sapi baru tanpa dicetak ulang; histori penggunaan ulang tag tetap tercatat.
 - Pembuatan/unduhan QR hanya tersedia untuk admin, dalam format SVG dan PNG.
 - Pengaturan domain publik, nama dan profil peternakan, konten beranda, serta informasi kontak dan WhatsApp.
@@ -43,7 +46,7 @@ Akun demo hanya dibuat pada lingkungan lokal dan dapat diubah melalui `DEMO_ADMI
 
 ## Pengelolaan sapi
 
-Setiap sapi dibuat sebagai rekaman individu baru dengan nomor tag yang unik. Setelah penjualan, tandai sebagai terjual; jangan menggunakan ulang data individu tersebut untuk sapi berikutnya. URL profil sapi lama tetap menyimpan status terjual dan seluruh histori.
+Setiap sapi dibuat sebagai rekaman individu baru dengan nomor tag yang unik. Booking dapat dibatalkan; sapi kembali tersedia dan QR tetap tertaut, sementara data booking tetap ada di riwayat. Saat penjualan final disimpan, catat data pembeli dan nominal transaksi; QR dilepas. Jangan menggunakan ulang data individu untuk sapi berikutnya. URL profil sapi lama tetap menyimpan status terjual dan seluruh histori.
 
 Buat QR melalui menu admin **QR ternak**. Setiap tag memperoleh URL pendek permanen seperti `/sapi/djf-1001`, lalu dapat dipasangkan dengan sapi dari formulir sapi baru atau halaman kelola sapi. Katalog dan QR aktif menggunakan URL pendek tag yang sama.
 

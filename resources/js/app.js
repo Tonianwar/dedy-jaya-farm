@@ -65,3 +65,28 @@ if (parallaxElement && !window.matchMedia('(prefers-reduced-motion: reduce)').ma
         { passive: true },
     );
 }
+
+document.querySelectorAll('[data-image-gallery]').forEach((gallery) => {
+    const mainImage = gallery.querySelector('[data-gallery-main]');
+    const caption = gallery.querySelector('[data-gallery-caption]');
+
+    gallery.querySelectorAll('[data-gallery-thumbnail]').forEach((thumbnail) => {
+        thumbnail.addEventListener('click', () => {
+            if (!mainImage) {
+                return;
+            }
+
+            mainImage.src = thumbnail.dataset.imageUrl;
+            mainImage.alt = thumbnail.dataset.imageAlt;
+
+            if (caption) {
+                caption.textContent = thumbnail.dataset.imageCaption;
+                caption.hidden = !thumbnail.dataset.imageCaption;
+            }
+
+            gallery.querySelectorAll('[data-gallery-thumbnail]').forEach((item) => {
+                item.setAttribute('aria-pressed', item === thumbnail ? 'true' : 'false');
+            });
+        });
+    });
+});
