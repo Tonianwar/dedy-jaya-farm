@@ -6,6 +6,7 @@ use App\Models\Cow;
 use App\Models\LivestockTag;
 use App\Models\SiteSetting;
 use App\Support\CowPublicUrl;
+use App\Support\LivestockSearchQuery;
 use Illuminate\Http\Request;
 
 class PublicCatalogController extends Controller
@@ -21,6 +22,8 @@ class PublicCatalogController extends Controller
             'per_page' => ['nullable', 'integer', 'in:6,9'],
         ]);
         $search = trim((string) ($filters['q'] ?? ''));
+        $smartSearch = LivestockSearchQuery::parse($search);
+        $textSearch = $smartSearch['terms'];
         $breed = $filters['breed'] ?? '';
         $weightMin = isset($filters['weight_min']) ? (float) $filters['weight_min'] : null;
         $weightMax = isset($filters['weight_max']) ? (float) $filters['weight_max'] : null;
@@ -30,14 +33,19 @@ class PublicCatalogController extends Controller
         $cows = Cow::query()
             ->where('status', 'available')
             ->with(['latestWeightLog', 'currentTag', 'photos'])
-            ->when($search, function ($query, $search) {
-                $query->where(function ($query) use ($search) {
-                    $query->where('tag_number', 'like', '%'.$search.'%')
-                        ->orWhere('name', 'like', '%'.$search.'%')
-                        ->orWhere('breed', 'like', '%'.$search.'%');
+            ->when($textSearch !== '', function ($query) use ($textSearch) {
+                $query->where(function ($query) use ($textSearch) {
+                    $query->where('tag_number', 'like', '%'.$textSearch.'%')
+                        ->orWhere('name', 'like', '%'.$textSearch.'%')
+                        ->orWhere('breed', 'like', '%'.$textSearch.'%');
                 });
             })
             ->when($breed, fn ($query) => $query->where('breed', $breed))
+            ->when($smartSearch['min'] !== null, fn ($query) => $query
+                ->whereRaw('COALESCE(price_min, price) IS NOT NULL')
+                ->whereRaw('COALESCE(price_max, price_min, price) IS NOT NULL')
+                ->whereRaw('COALESCE(price_min, price) <= ?', [$smartSearch['max']])
+                ->whereRaw('COALESCE(price_max, price_min, price) >= ?', [$smartSearch['min']]))
             ->when($weightMin !== null, fn ($query) => $query->whereRaw(
                 'CAST(COALESCE((SELECT weight_kg FROM weight_logs WHERE weight_logs.cow_id = cows.id ORDER BY weighed_at DESC, id DESC LIMIT 1), cows.initial_weight_kg) AS DECIMAL(10, 2)) >= CAST(? AS DECIMAL(10, 2))',
                 [$weightMin],

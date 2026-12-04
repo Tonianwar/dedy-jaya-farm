@@ -28,7 +28,7 @@ class AdminCowController extends Controller
         $status = $filters['status'] ?? 'available';
 
         $cows = Cow::query()
-            ->with(['activeBooking', 'sale'])
+            ->with(['activeBooking', 'sale', 'currentTag'])
             ->where('status', $status)
             ->when($search, function ($query, $search) {
                 $query->where(function ($query) use ($search) {

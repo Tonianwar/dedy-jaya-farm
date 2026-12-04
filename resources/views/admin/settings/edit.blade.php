@@ -64,6 +64,30 @@
                         <p class="empty-inline">Belum ada sapi tersedia untuk dipilih.</p>
                     @endif
                 </div>
+                <div class="featured-cow-picker">
+                    <div class="featured-cow-picker-heading">
+                        <div>
+                            <h3 class="settings-subheading">Pilih kambing kurban pilihan</h3>
+                            <p>Pilih hingga 9 kambing tersedia untuk rail katalog kambing di beranda.</p>
+                        </div>
+                        <span>{{ count(old('featured_goat_ids', $selectedFeaturedGoatIds)) }} / 9 dipilih</span>
+                    </div>
+                    @if ($availableGoats->isNotEmpty())
+                        <div class="featured-cow-options">
+                            @foreach ($availableGoats as $availableGoat)
+                                <label class="featured-cow-option">
+                                    <input type="checkbox" name="featured_goat_ids[]" value="{{ $availableGoat->id }}" @checked(in_array($availableGoat->id, array_map('intval', old('featured_goat_ids', $selectedFeaturedGoatIds)), true))>
+                                    <span>
+                                        <strong>{{ $availableGoat->display_name }}</strong>
+                                        <small>{{ $availableGoat->tag_number }} · {{ $availableGoat->breed }} · {{ $availableGoat->price_range_label }}</small>
+                                    </span>
+                                </label>
+                            @endforeach
+                        </div>
+                    @else
+                        <p class="empty-inline">Belum ada kambing tersedia untuk dipilih.</p>
+                    @endif
+                </div>
             </section>
             <section class="settings-group">
                 <h2>Kontak pelanggan</h2>
@@ -76,7 +100,7 @@
             <section class="settings-group">
                 <h2>Domain &amp; QR tag</h2>
                 <div class="stack-form">
-                    <label><span class="label-caption">Domain publik <span class="required">*</span></span><input type="url" name="public_url" value="{{ old('public_url', $publicUrl) }}" maxlength="255" placeholder="https://dedijayafarm.id" required><small>QR fisik menggunakan URL tetap `/qr/...` dan dapat digunakan ulang saat sapi berganti. Domain wajib menjadi dasar URL QR. Jika domain situs berubah, pertahankan domain lama dengan pengalihan (redirect) menuju situs baru agar QR yang sudah dicetak tetap bisa dipindai; jika domain lama tidak bisa dipertahankan, QR perlu dicetak ulang.</small></label>
+                    <label><span class="label-caption">Domain publik <span class="required">*</span></span><input type="url" name="public_url" value="{{ old('public_url', $publicUrl) }}" maxlength="255" placeholder="https://dedijayafarm.id" required><small>QR fisik sapi dan kambing menggunakan URL tetap `/qr/...` dan dapat digunakan ulang saat ternak berganti. Jika domain berubah, pertahankan pengalihan agar QR cetak tetap berfungsi.</small></label>
                 </div>
             </section>
             <div class="form-actions"><a class="button button-outline" href="{{ route('admin.dashboard') }}">Kembali</a><button class="button button-dark" type="submit">Simpan pengaturan</button></div>

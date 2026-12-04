@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Cow;
+use App\Models\Goat;
 use App\Models\SiteSetting;
 use Closure;
 use Illuminate\Http\RedirectResponse;
@@ -15,9 +16,13 @@ class AdminSettingsController extends Controller
     public function edit(): View
     {
         $featuredCowSetting = SiteSetting::get('home_featured_cow_ids');
+        $featuredGoatSetting = SiteSetting::get('home_featured_goat_ids');
         $selectedFeaturedCowIds = $featuredCowSetting === null
             ? Cow::query()->where('status', 'available')->latest('created_at')->limit(3)->pluck('id')->all()
             : json_decode($featuredCowSetting, true, 512, JSON_THROW_ON_ERROR);
+        $selectedFeaturedGoatIds = $featuredGoatSetting === null
+            ? Goat::query()->where('status', 'available')->latest('created_at')->limit(3)->pluck('id')->all()
+            : json_decode($featuredGoatSetting, true, 512, JSON_THROW_ON_ERROR);
 
         return view('admin.settings.edit', [
             'farmName' => SiteSetting::get('farm_name', 'Dedy Jaya Farm'),
@@ -41,6 +46,12 @@ class AdminSettingsController extends Controller
                 ->latest('created_at')
                 ->get(),
             'selectedFeaturedCowIds' => $selectedFeaturedCowIds,
+            'availableGoats' => Goat::query()
+                ->where('status', 'available')
+                ->with('latestWeightLog')
+                ->latest('created_at')
+                ->get(),
+            'selectedFeaturedGoatIds' => $selectedFeaturedGoatIds,
             'address' => SiteSetting::get('address', 'Purbadana, Kembaran, Banyumas, Jawa Tengah'),
             'contactPhone' => SiteSetting::get('contact_phone', ''),
             'contactEmail' => SiteSetting::get('contact_email', ''),
@@ -115,6 +126,13 @@ class AdminSettingsController extends Controller
                 'distinct',
                 Rule::exists('cows', 'id')->where('status', 'available'),
             ],
+            'featured_goat_ids' => ['nullable', 'array', 'max:9'],
+            'featured_goat_ids.*' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists('goats', 'id')->where('status', 'available'),
+            ],
             'address' => ['required', 'string', 'max:255'],
             'contact_phone' => ['nullable', 'string', 'max:40'],
             'contact_email' => ['nullable', 'email', 'max:150'],
@@ -128,7 +146,11 @@ class AdminSettingsController extends Controller
             $data['featured_cow_ids'] ?? [],
             JSON_THROW_ON_ERROR,
         );
-        unset($data['featured_cow_ids']);
+        $data['home_featured_goat_ids'] = json_encode(
+            $data['featured_goat_ids'] ?? [],
+            JSON_THROW_ON_ERROR,
+        );
+        unset($data['featured_cow_ids'], $data['featured_goat_ids']);
         foreach ([
             'home_show_hero',
             'home_show_traceability',

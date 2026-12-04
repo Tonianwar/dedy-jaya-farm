@@ -5,7 +5,10 @@
 @section('content')
     <section class="admin-heading">
         <div><p class="eyebrow eyebrow-green">INVENTARIS DIGITAL</p><h1>Data sapi</h1><p class="muted">Kelola stok tersedia, booking aktif, dan histori penjualan.</p></div>
-        <a class="button button-dark" href="{{ route('admin.cows.create') }}">+ Tambah sapi baru</a>
+        <div class="admin-heading-actions">
+            <a class="button button-outline" href="{{ route('admin.tags.index') }}">Kelola QR fisik</a>
+            <a class="button button-dark" href="{{ route('admin.cows.create') }}">+ Tambah sapi baru</a>
+        </div>
     </section>
 
     <section class="admin-panel">
@@ -42,7 +45,7 @@
         @if ($cows->isNotEmpty())
             <div class="table-wrap">
                 <table>
-                    <thead><tr><th>Identitas</th><th>Ras / kelamin</th><th>Bobot awal</th><th>{{ $status === 'sold' ? 'Pembeli / nilai jual' : ($status === 'booked' ? 'Pemesan / DP' : 'Harga') }}</th><th>Status</th><th></th></tr></thead>
+                    <thead><tr><th>Identitas</th><th>Ras / kelamin</th><th>Bobot awal</th><th>{{ $status === 'sold' ? 'Pembeli / nilai jual' : ($status === 'booked' ? 'Pemesan / DP' : 'Harga') }}</th><th>Status</th><th>QR</th><th></th></tr></thead>
                     <tbody>
                         @foreach ($cows as $cow)
                             <tr>
@@ -59,6 +62,20 @@
                                     @endif
                                 </td>
                                 <td><span class="status-pill status-{{ $cow->status }}">{{ ['available' => 'Tersedia', 'booked' => 'Terbooking', 'sold' => 'Terjual'][$cow->status] ?? $cow->status }}</span></td>
+                                <td>
+                                    @if ($cow->currentTag)
+                                        <div class="tag-download-actions">
+                                            <a href="{{ route('admin.tags.qr.svg', $cow->currentTag->code) }}" aria-label="Unduh QR SVG {{ $cow->display_name }}">SVG</a>
+                                            <a href="{{ route('admin.tags.qr.png', $cow->currentTag->code) }}" aria-label="Unduh QR PNG {{ $cow->display_name }}">PNG</a>
+                                        </div>
+                                    @elseif ($cow->status === 'sold')
+                                        <span class="muted">QR dilepas</span>
+                                    @elseif ($cow->status === 'available')
+                                        <a class="text-link" href="{{ route('admin.cows.show', $cow) }}">Pasangkan QR</a>
+                                    @else
+                                        <span class="muted">Belum dipasang</span>
+                                    @endif
+                                </td>
                                 <td><a class="text-link" href="{{ route('admin.cows.show', $cow) }}">Kelola ↗</a></td>
                             </tr>
                         @endforeach

@@ -4,6 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Cow;
 use App\Models\CowSale;
+use App\Models\Goat;
+use App\Models\GoatSale;
+use App\Models\GoatTag;
+use App\Models\GoatTagAssignment;
 use App\Models\HealthRecord;
 use App\Models\LivestockTag;
 use App\Models\LivestockTagAssignment;
@@ -13,6 +17,7 @@ use App\Models\WeightLog;
 use App\Support\CowPublicUrl;
 use Database\Seeders\DemoAdminSeeder;
 use Database\Seeders\SampleFarmSeeder;
+use Database\Seeders\SampleGoatSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -512,6 +517,230 @@ class FarmManagementTest extends TestCase
             ->assertSee('2 terjual');
     }
 
+    public function test_goat_admin_workflow_public_pages_and_reusable_qr(): void
+    {
+        Storage::fake('public');
+        $admin = User::factory()->create(['is_admin' => true]);
+        $tag = GoatTag::query()->create([
+            'code' => 'DJK-QR-0001',
+            'token' => bin2hex(random_bytes(20)),
+        ]);
+        $this->actingAs($admin)
+            ->post(route('admin.goats.store'), [
+                'tag_number' => 'DJK-0001',
+                'name' => 'Kambing Kurban Uji',
+                'breed' => 'Etawa',
+                'gender' => 'jantan',
+                'arrived_at' => '2026-11-01',
+                'initial_weight_kg' => 42.5,
+                'price_min' => 5000000,
+                'price_max' => 6000000,
+                'goat_tag_id' => $tag->id,
+                'photos' => [
+                    UploadedFile::fake()->image('depan.jpg'),
+                    UploadedFile::fake()->image('samping.jpg'),
+                ],
+            ])
+            ->assertRedirect();
+
+        $goat = Goat::query()->where('tag_number', 'DJK-0001')->firstOrFail();
+        $this->assertDatabaseHas('goats', [
+            'id' => $goat->id,
+            'status' => 'available',
+            'price_min' => 5000000,
+            'price_max' => 6000000,
+        ]);
+        $this->assertDatabaseHas('goat_tags', ['id' => $tag->id, 'goat_id' => $goat->id]);
+        $this->assertDatabaseHas('goat_weight_logs', ['goat_id' => $goat->id, 'weight_kg' => 42.5]);
+        $this->assertCount(2, $goat->photos);
+
+        $goat->weightLogs()->create([
+            'weighed_at' => '2026-11-05',
+            'weight_kg' => 44.2,
+            'youtube_url' => 'https://youtu.be/abcdefghijk',
+        ]);
+        $goat->healthRecords()->create([
+            'recorded_at' => '2026-11-06',
+            'category' => 'vaccination',
+            'title' => 'Vaksin kambing',
+            'youtube_url' => 'https://youtu.be/abcdefghijk',
+        ]);
+
+        $this->get(route('goats.index'))
+            ->assertOk()
+            ->assertSee('Kambing Kurban Uji')
+            ->assertSee('Rp 5.000.000 – 6.000.000');
+        $this->get(route('goats.show', $goat->slug))
+            ->assertOk()
+            ->assertSee('data-gallery-thumbnail', false)
+            ->assertSee('https://www.youtube-nocookie.com/embed/abcdefghijk', false)
+            ->assertSee('Vaksin kambing');
+        $this->get(route('tags.show', $tag->token))
+            ->assertRedirect(route('goats.show', $goat->slug));
+
+        $bookingPayload = [
+            'buyer_name' => 'Pembeli Kambing',
+            'buyer_address' => 'Alamat pembeli kambing',
+            'buyer_whatsapp' => '6281234567890',
+            'down_payment' => 1000000,
+        ];
+        $this->post(route('admin.goats.bookings.store', $goat), $bookingPayload)
+            ->assertRedirect(route('admin.goats.show', $goat));
+        $this->assertDatabaseHas('goat_tags', ['id' => $tag->id, 'goat_id' => $goat->id]);
+        $this->get(route('goats.index'))->assertDontSee('Kambing Kurban Uji');
+        $this->get(route('goats.show', $goat->slug))
+            ->assertOk()
+            ->assertSee('Sedang di-booking')
+            ->assertDontSee('Pembeli Kambing');
+
+        $this->patch(route('admin.goats.bookings.cancel', $goat))->assertRedirect();
+        $this->assertNotNull($goat->bookings()->firstOrFail()->fresh()->cancelled_at);
+        $this->assertDatabaseHas('goat_tags', ['id' => $tag->id, 'goat_id' => $goat->id]);
+
+        $this->post(route('admin.goats.sold', $goat), [
+            'buyer_name' => 'Pembeli Rahasia Kambing',
+            'buyer_address' => 'Alamat Rahasia',
+            'buyer_whatsapp' => '6281234567890',
+            'sale_amount' => 5500000,
+        ])->assertRedirect();
+        $this->assertDatabaseHas('goat_sales', ['goat_id' => $goat->id, 'sale_amount' => 5500000]);
+        $this->assertDatabaseHas('goat_tags', ['id' => $tag->id, 'goat_id' => null]);
+        $this->get(route('goats.show', $goat->fresh()->slug))
+            ->assertOk()
+            ->assertDontSee('Pembeli Rahasia Kambing')
+            ->assertDontSee('Alamat Rahasia');
+
+        $nextGoat = $this->createGoat(['name' => 'Kambing Berikutnya']);
+        $this->post(route('admin.goats.tag.assign', $nextGoat), ['tag_id' => $tag->id])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+        $this->get(route('tags.show', $tag->token))
+            ->assertRedirect(route('goats.show', $nextGoat->slug));
+        $this->assertSame(2, GoatTagAssignment::query()->where('goat_tag_id', $tag->id)->count());
+
+        $this->get(route('admin.goat-tags.qr.svg', $tag->code))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/svg+xml; charset=UTF-8');
+    }
+
+    public function test_admin_can_select_goat_featured_items_and_dashboard_includes_goat_sales(): void
+    {
+        $goats = collect([
+            $this->createGoat(['name' => 'Kambing Pilihan Dua']),
+            $this->createGoat(['name' => 'Kambing Pilihan Satu']),
+            $this->createGoat(['name' => 'Kambing Tidak Dipilih']),
+        ]);
+        $soldGoat = $this->createGoat(['name' => 'Kambing Terjual', 'status' => 'sold']);
+        GoatSale::query()->create([
+            'goat_id' => $soldGoat->id,
+            'buyer_name' => 'Pembeli',
+            'buyer_address' => 'Alamat',
+            'buyer_whatsapp' => '6281234567890',
+            'sale_amount' => 7500000,
+            'sold_at' => now(),
+        ]);
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->put(route('admin.settings.update'), [
+                'farm_name' => 'Dedy Jaya Farm',
+                'public_url' => 'https://dedijaya.test',
+                'hero_eyebrow' => 'PETERNakan',
+                'hero_title' => 'Pilihan ternak',
+                'hero_description' => 'Deskripsi singkat.',
+                'address' => 'Banyumas',
+                'featured_cow_ids' => [],
+                'featured_goat_ids' => [$goats[1]->id, $goats[0]->id],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSeeInOrder(['Kambing Pilihan Satu', 'Kambing Pilihan Dua'])
+            ->assertDontSee('Kambing Tidak Dipilih');
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee('Kambing')
+            ->assertSee('7.500.000')
+            ->assertSee('1 kambing');
+    }
+
+    public function test_sample_goat_seeder_creates_ten_available_goats_and_is_idempotent(): void
+    {
+        $this->seed(SampleGoatSeeder::class);
+        $this->seed(SampleGoatSeeder::class);
+
+        $this->assertDatabaseCount('goats', 10);
+        $this->assertDatabaseCount('goat_tags', 10);
+        $this->assertDatabaseCount('goat_tag_assignments', 10);
+        $this->assertDatabaseCount('goat_weight_logs', 20);
+        $this->assertDatabaseCount('goat_health_records', 10);
+        $this->assertSame(10, Goat::query()->where('status', 'available')->count());
+        $this->assertSame(10, Goat::query()->where('photo_path', 'images/goats/sample-goat.svg')->count());
+
+        $this->get(route('goats.index'))
+            ->assertOk()
+            ->assertSee('Zidan')
+            ->assertSee('images/goats/sample-goat.svg');
+    }
+
+    public function test_home_smart_search_filters_cows_and_goats_by_an_indonesian_price_range(): void
+    {
+        $this->createGoat([
+            'name' => 'Kambing Harga Rendah',
+            'price_min' => 2400000,
+            'price_max' => 2700000,
+        ]);
+        $this->createGoat([
+            'name' => 'Kambing Harga Tinggi',
+            'price_min' => 2900000,
+            'price_max' => 3100000,
+        ]);
+        $this->createGoat([
+            'name' => 'Kambing Di Luar Harga',
+            'price_min' => 3200000,
+            'price_max' => 3500000,
+        ]);
+        $this->createCow([
+            'name' => 'Sapi Harga Sesuai',
+            'price_min' => 2800000,
+            'price_max' => 3200000,
+        ]);
+        $this->createCow([
+            'name' => 'Sapi Di Luar Harga',
+            'price_min' => 3300000,
+            'price_max' => 3600000,
+        ]);
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('home-smart-search')
+            ->assertSee('Katalog sapi')
+            ->assertSee('Katalog kambing')
+            ->assertSee('sapi 25 sampai 30jt')
+            ->assertSee(route('livestock.search'));
+
+        $this->get(route('livestock.search', ['q' => 'ternak yang harganya 2,5 sampai 3jt']))
+            ->assertOk()
+            ->assertSee('Kambing Harga Rendah')
+            ->assertSee('Kambing Harga Tinggi')
+            ->assertSee('Sapi Harga Sesuai')
+            ->assertDontSee('Kambing Di Luar Harga')
+            ->assertDontSee('Sapi Di Luar Harga')
+            ->assertSee('Rp 2.500.000 – Rp 3.000.000');
+
+        $this->get(route('livestock.search', ['q' => 'sapi 2,5 sampai 3jt']))
+            ->assertOk()
+            ->assertSee('Sapi Harga Sesuai')
+            ->assertDontSee('Kambing Harga Rendah');
+
+        $this->get(route('livestock.search', ['q' => 'kambing 2,5 sampai 3jt']))
+            ->assertOk()
+            ->assertSee('Kambing Harga Rendah')
+            ->assertDontSee('Sapi Harga Sesuai');
+    }
+
     public function test_admin_can_sign_in_to_the_management_panel(): void
     {
         $admin = User::factory()->create([
@@ -526,6 +755,22 @@ class FarmManagementTest extends TestCase
         ])->assertRedirect(route('admin.dashboard'));
 
         $this->assertAuthenticatedAs($admin);
+    }
+
+    public function test_admin_layout_hides_public_navigation_and_footer(): void
+    {
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee('Dashboard')
+            ->assertSee('Data sapi')
+            ->assertSee('Data kambing')
+            ->assertDontSee('Beranda')
+            ->assertDontSee('Katalog sapi')
+            ->assertDontSee('Katalog kambing')
+            ->assertDontSee('Kontak')
+            ->assertDontSee('QR ternak')
+            ->assertDontSee('site-footer', false);
     }
 
     public function test_local_database_seeder_creates_a_demo_admin_that_can_sign_in(): void
@@ -574,6 +819,20 @@ class FarmManagementTest extends TestCase
             ->assertHeader('content-type', 'image/png')
             ->assertHeader('content-disposition', 'attachment; filename="'.$tag->code.'.png"');
         $this->assertStringStartsWith("\x89PNG\r\n\x1a\n", $png->getContent());
+    }
+
+    public function test_cow_list_has_qr_download_actions_and_tag_management_link(): void
+    {
+        $cow = $this->createCow(['name' => 'Sapi Dengan QR']);
+        $tag = $this->createTag($cow);
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->get(route('admin.cows.index'))
+            ->assertOk()
+            ->assertSee('Kelola QR fisik')
+            ->assertSee('Sapi Dengan QR')
+            ->assertSee(route('admin.tags.qr.svg', $tag->code), false)
+            ->assertSee(route('admin.tags.qr.png', $tag->code), false);
     }
 
     public function test_admin_can_generate_a_short_qr_without_a_cow_and_assign_it_later(): void
@@ -1047,6 +1306,25 @@ class FarmManagementTest extends TestCase
         $this->assertNull($existingDemoCow->price);
         $this->assertSame(33750000, $existingDemoCow->price_min);
         $this->assertSame(35750000, $existingDemoCow->price_max);
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function createGoat(array $overrides = []): Goat
+    {
+        return Goat::query()->create(array_merge([
+            'tag_number' => 'DJK-'.fake()->unique()->numerify('####'),
+            'slug' => 'kambing-'.fake()->unique()->slug(),
+            'name' => 'Kambing Uji',
+            'breed' => 'Etawa',
+            'gender' => 'jantan',
+            'arrived_at' => '2026-08-01',
+            'initial_weight_kg' => 40,
+            'price_min' => 5000000,
+            'price_max' => 6000000,
+            'status' => 'available',
+        ], $overrides));
     }
 
     /**

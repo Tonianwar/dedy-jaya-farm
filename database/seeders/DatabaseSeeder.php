@@ -14,6 +14,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             DemoAdminSeeder::class,
             SampleFarmSeeder::class,
+            SampleGoatSeeder::class,
         ]);
     }
 }

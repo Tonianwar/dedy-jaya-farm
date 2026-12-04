@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Cow;
+use App\Models\Goat;
 use App\Models\SiteSetting;
 use Illuminate\View\View;
 
@@ -35,10 +36,30 @@ class PublicHomeController extends Controller
                 ->get()
                 ->sortBy(fn (Cow $cow) => array_search($cow->id, $featuredCowIds, true))
                 ->values();
+        $featuredGoatSetting = SiteSetting::get('home_featured_goat_ids');
+        $featuredGoatIds = $featuredGoatSetting === null
+            ? Goat::query()->where('status', 'available')->latest('created_at')->limit(3)->pluck('id')->all()
+            : json_decode($featuredGoatSetting, true, 512, JSON_THROW_ON_ERROR);
+        $featuredGoatIds = collect($featuredGoatIds)
+            ->filter(fn ($id) => filter_var($id, FILTER_VALIDATE_INT) !== false)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->take(9)
+            ->values()
+            ->all();
+        $featuredGoats = empty($featuredGoatIds)
+            ? collect()
+            : Goat::query()->where('status', 'available')->whereIn('id', $featuredGoatIds)
+                ->with(['latestWeightLog', 'currentTag', 'photos'])
+                ->get()
+                ->sortBy(fn (Goat $goat) => array_search($goat->id, $featuredGoatIds, true))
+                ->values();
 
         return view('public.home', [
             'featuredCows' => $featuredCows,
+            'featuredGoats' => $featuredGoats,
             'availableCount' => Cow::query()->where('status', 'available')->count(),
+            'availableGoatCount' => Goat::query()->where('status', 'available')->count(),
             'farmName' => SiteSetting::get('farm_name', 'Dedy Jaya Farm'),
             'heroEyebrow' => SiteSetting::get('hero_eyebrow', 'PETERNAKAN SAPI · BANYUMAS'),
             'heroTitle' => SiteSetting::get('hero_title', 'Ternak terpilih. Dirawat dengan perhatian.'),
